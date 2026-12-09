@@ -1,63 +1,38 @@
-<div align="center">
-
 # EasyLAN
 
-**Connect two Windows PCs with one Ethernet cable and transfer files in minutes.**
-No IPv4 settings. No sharing wizards. No networking knowledge.
+Windows application for transferring files between two PCs over a direct Ethernet connection.
 
 ![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
 ![Status](https://img.shields.io/badge/status-beta-orange)
 
-[Quick start](#rocket-quick-start) ·
-[How it works](#building_construction-how-it-works) ·
-[Troubleshooting](#wrench-troubleshooting) ·
-[Security](#lock-security-model)
+## Overview
 
-<img src="assets/screenshot.png" alt="EasyLAN main window: this PC on the left, the other PC on the right, transfers at the bottom" width="860" />
+EasyLAN configures a link-local Ethernet connection, discovers the other PC, authenticates the connection with a pairing code, and supports browsing and transferring files and folders.
 
-</div>
+The application uses Python's standard library and provides a Windows desktop interface.
 
----
+## Features
 
-## :book: Overview
+- Automatic link-local IPv4 configuration for directly connected Ethernet adapters.
+- Automatic peer discovery over UDP.
+- Manual connection by IP address.
+- Two-way file and folder browsing.
+- File transfers streamed in 1 MB chunks.
+- SHA-256 verification after transfer.
+- Retry and resume support for interrupted transfers.
+- Transfer progress, speed, remaining time, and cancellation.
+- Six-digit pairing code with mutual challenge-response authentication.
+- Configurable shared folders.
+- Optional access to all local drives.
+- Network diagnostics.
+- Restore support for network settings changed by EasyLAN.
+- No third-party Python dependencies.
 
-Connecting two computers with an RJ45 cable *should* be simple. In practice it means opening adapter
-properties, typing IPv4 addresses and subnet masks on both machines, fighting Windows Firewall, switching
-the network profile to Private, and enabling file sharing, and even then the other PC often doesn't show up.
+## Architecture
 
-**EasyLAN removes all of that.** Run it on both PCs, plug in the cable, and the two computers find each
-other, pair with a short code, and let you browse, send and download files and folders.
-
-**Who it's for:** anyone moving large amounts of data between a desktop and a laptop (new PC setup,
-backups, photos, game libraries, project folders) who doesn't want to configure a network by hand.
-
-> [!NOTE]
-> EasyLAN is in **beta**. The transfer engine has automated tests (see [Testing](#test_tube-testing)).
-> The Windows-specific parts (automatic IP preparation, firewall rules, the desktop UI) need
-> validation on more hardware, so please [report problems](#grey_question-support) you find.
-
-## :sparkles: Features
-
-- **Automatic connection:** prepares the Ethernet adapter with a link-local (`169.254.x.x`) address,
-  so you never edit IPv4 settings.
-- **Automatic discovery:** each PC finds the other over the cable. There are no IP addresses to type
-  (and a *Connect by IP* fallback if an antivirus blocks discovery).
-- **Two-way browsing and transfers:** both PCs can browse the other and send or download files
-  **and whole folders**.
-- **Large files:** streamed in 1 MB chunks, so multi-GB files don't need to fit in memory.
-- **Verified:** every file is checked with SHA-256 after transfer.
-- **Resumable:** interrupted transfers retry and continue where they stopped.
-- **Live progress:** percentage, speed, time remaining and cancel.
-- **Pairing code:** a 6-digit code per PC; every connection must prove it knows the code.
-- **You choose what is visible:** share specific folders, or explicitly tick *"browse ALL my drives"*.
-- **Built-in diagnostics:** the **Diagnose** button explains *why* the other PC isn't visible
-  (cable, adapter, antivirus, or firewall).
-- **Reversible:** every network change EasyLAN makes can be undone from the app.
-- **Zero dependencies:** one Python file using only the standard library.
-
-## :building_construction: How it works
+### Connection sequence
 
 ```mermaid
 sequenceDiagram
@@ -73,205 +48,230 @@ sequenceDiagram
     B-->>A: File data + SHA-256 for verification
 ```
 
-When you click **Connect automatically** (or accept the prompt), EasyLAN asks Windows for administrator
-permission once and prepares each connected Ethernet adapter:
+### Network configuration
+
+When **Connect automatically** is selected, EasyLAN requests administrator permission and prepares the connected Ethernet adapter.
 
 ```mermaid
 flowchart TD
     S[Ethernet cable detected] --> Q1{"Adapter already has a 169.254.x.x address?"}
     Q1 -- Yes --> L1[Leave unchanged]
     Q1 -- No --> Q2{"DHCP enabled?"}
-    Q2 -- "Yes, with a real lease (router or switch)" --> L2[Leave unchanged]
-    Q2 -- "Yes, no lease" --> A1["Assign 169.254.x.y / 16 (restorable)"]
-    Q2 -- "No, static IP" --> A2["Add 169.254.x.y / 16 next to your existing address"]
+    Q2 -- "Yes, with a valid lease" --> L2[Leave unchanged]
+    Q2 -- "Yes, without a lease" --> A1["Assign 169.254.x.y / 16"]
+    Q2 -- "No, static IP" --> A2["Add 169.254.x.y / 16 alongside the existing address"]
     L1 --> F
     L2 --> F
     A1 --> F
     A2 --> F
-    F["Add firewall rules for EasyLAN's two ports only"]
+    F["Add firewall rules for EasyLAN ports"]
 ```
 
-Windows Firewall is **never** turned off, and the network profile is not changed.
+EasyLAN does not disable Windows Firewall or change the network profile.
 
 | Port | Protocol | Purpose |
 |---|---|---|
-| 45454 | UDP | Discovery broadcasts |
-| 45455 | TCP | Authentication, browsing, file transfer |
+| 45454 | UDP | Peer discovery |
+| 45455 | TCP | Authentication, browsing, and file transfer |
 
-## :rocket: Quick start
+## Requirements
 
-### Prerequisites
+- Two PCs running Windows 10 or Windows 11.
+- Python 3.9 or newer on both PCs.
+- An Ethernet cable.
+- Python added to `PATH` during installation.
 
-- Two PCs running **Windows 10 or 11**
-- **Python 3.9 or newer** on both ([python.org/downloads](https://www.python.org/downloads/windows/)),
-  with **"Add python.exe to PATH"** ticked during installation
-- One Ethernet cable (a normal one works; modern adapters auto-detect crossover)
+Python for Windows: https://www.python.org/downloads/windows/
 
-### Run it
+## Installation and launch
 
-1. Copy this folder to **both** PCs (for example on a USB drive).
-2. Plug the Ethernet cable into both PCs and wait ~10 seconds for the link lights.
-3. On each PC, double-click **`Start-EasyLAN.bat`** (or run `pythonw easylan.py`).
-4. If EasyLAN says the network isn't ready, or if the PCs don't see each other, click
-   **Connect automatically** on **both** PCs and accept the Windows administrator prompt.
-5. Within about 30 seconds, the other PC appears under **Computers found**.
+1. Copy the project folder to both PCs.
+2. Connect the PCs using an Ethernet cable.
+3. Run `Start-EasyLAN.bat` on each PC, or launch the application with:
 
-## :computer: Usage
+   ```bat
+   pythonw easylan.py
+   ```
 
-### Pair the two PCs (first time only)
+4. If the Ethernet connection is not configured, select **Connect automatically** on both PCs and approve the administrator prompts.
+5. The peer should appear under **Computers found** after discovery completes.
 
-Each PC shows its own **pairing code** in green under the title bar. On PC A, click PC B's name and
-enter the code **shown on PC B**. For two-way browsing, repeat in the other direction.
-The code is remembered after the first successful connection.
+## Usage
 
-### Send and receive
+### Pairing
 
-| I want to... | Do this |
+Each PC displays its own pairing code. Select the other PC and enter the code displayed on that PC.
+
+For two-way browsing, complete pairing in both directions. The pairing code is saved after a successful connection.
+
+### File transfers
+
+| Operation | Action |
 |---|---|
-| Send files or folders to the other PC | Select them in **This PC** (left) → **Send >>** |
-| Download from the other PC | Open the destination folder in **This PC**, select items in **Other PC** (right) → **<< Get** |
-| Stop a transfer | Select it in **Transfers** → **Cancel selected** |
-| Go back / jump to the top | **Up** / **Top** above each file list |
+| Send files or folders | Select items in **This PC** and select **Send >>** |
+| Download files or folders | Open the destination in **This PC**, select items in **Other PC**, and select **<< Get** |
+| Cancel a transfer | Select the transfer and select **Cancel selected** |
+| Navigate to the parent folder | Select **Up** |
+| Navigate to the root folder | Select **Top** |
 
-Files you **send** arrive in `Downloads\EasyLAN\<sender name>\` on the receiving PC
-(changeable in **Sharing...**).
+Received files are saved to:
 
-### Choose what the other PC can see
+```text
+%USERPROFILE%\Downloads\EasyLAN\<sender name>\
+```
 
-- By default only `%USERPROFILE%\EasyLAN Shared` is visible. Add more via **Sharing... → Add folder**.
-- To let the other PC browse everything, tick **"Let the other PC browse ALL my drives"** on the main
-  window. It then sees every drive plus Desktop, Documents, Downloads and Pictures shortcuts.
+The destination can be changed in **Sharing...**.
 
-### Data and file locations
+### Shared folders
 
-| What | Where |
+The default shared directory is:
+
+```text
+%USERPROFILE%\EasyLAN Shared
+```
+
+Additional folders can be added through **Sharing... → Add folder**.
+
+The **Let the other PC browse ALL my drives** option grants access to all local drives and the Desktop, Documents, Downloads, and Pictures directories.
+
+### Application data
+
+| Data | Location |
 |---|---|
-| Settings, pairing codes | `%APPDATA%\EasyLAN\config.json` |
-| Log file (send this with bug reports) | `%APPDATA%\EasyLAN\easylan.log` |
+| Settings and pairing codes | `%APPDATA%\EasyLAN\config.json` |
+| Application log | `%APPDATA%\EasyLAN\easylan.log` |
 | Received files | `%USERPROFILE%\Downloads\EasyLAN\` |
 
-### Undo network changes
+### Restore network settings
 
-Use **Sharing... → Restore original network settings**. EasyLAN also offers to restore them when you
-close the app, if it changed anything.
+Use **Sharing... → Restore original network settings** to restore the network configuration saved by EasyLAN.
 
-## :lock: Security model
+The application can also offer to restore the settings when it closes.
 
-EasyLAN is designed for a **private, point-to-point cable between two PCs you control**.
+## Security
 
-- **Authentication:** challenge-response using the 6-digit pairing code (HMAC-SHA-256), verified in
-  both directions. The code itself is never sent over the wire.
-- **Brute-force protection:** 5 wrong codes from one address locks it out for 1 minute.
-- **Path safety:** requests are confined to the folders you chose to share; `..` and other escapes are
-  rejected (covered by tests).
-- **Integrity:** SHA-256 verification of every transferred file.
+EasyLAN is intended for direct Ethernet connections between PCs controlled by the user.
 
-> [!WARNING]
-> **Traffic is not encrypted.** That is acceptable on a direct cable but not on a shared or untrusted
-> network. A 6-digit code is also weak against a determined attacker who can watch the cable.
-> Do not use EasyLAN over public networks, and treat **"browse ALL my drives"** as giving the other
-> PC full read access to your machine.
+- **Authentication:** Mutual challenge-response authentication using the six-digit pairing code and HMAC-SHA-256. The pairing code is not transmitted.
+- **Brute-force protection:** Five failed pairing attempts from one address result in a one-minute lockout.
+- **Path validation:** File operations are restricted to configured shared directories. Path traversal attempts are rejected.
+- **Integrity:** Transferred files are verified using SHA-256.
 
-## :wrench: Troubleshooting
+**Transfers are not encrypted.** Use EasyLAN only on a direct, trusted connection. Do not use it on public or shared networks. Enabling access to all drives grants the connected PC read access to those locations.
 
-Click **Diagnose** first: it checks the adapter, the cable, your security software and which
-computers can see each other.
+## Troubleshooting
 
-| Symptom | Likely cause | Fix |
+Run **Diagnose** to check the Ethernet adapter, cable connection, security software, firewall configuration, and peer visibility.
+
+| Symptom | Possible cause | Resolution |
 |---|---|---|
-| "Ethernet: no cable detected" | Cable, port or disabled adapter | Re-seat both ends, check the port LEDs, enable the adapter in Windows Settings |
-| This PC shows **0 computers**, but the other PC *does* see this one (it shows "! can't see you") | **Antivirus firewall blocks incoming traffic** (a very common cause) | Allow UDP 45454 and TCP 45455 in the antivirus firewall, or pause it while transferring, or use **Connect by IP...** |
-| Neither PC sees the other | EasyLAN not yet prepared on both | Click **Connect automatically** on **both** PCs; wait ~30 s |
-| "Wrong pairing code" | Typed this PC's code instead of the other's | Enter the code shown on the **other** PC |
-| "...did not answer (timed out)" | Firewall/antivirus on the other PC | As above |
-| The folder I just shared isn't visible | List not refreshed yet | It refreshes every ~5 s; or click **Top** / **Refresh** |
-| "Too many wrong codes" | 5 failed attempts | Wait one minute |
+| `Ethernet: no cable detected` | Cable disconnected, port issue, or disabled adapter | Check both cable connections, port LEDs, and adapter status in Windows Settings. |
+| This PC shows zero computers, but the other PC can see it | Incoming traffic blocked by antivirus firewall | Allow UDP 45454 and TCP 45455 in the antivirus firewall, or use **Connect by IP...**. |
+| Neither PC detects the other | Network setup has not completed on both PCs | Select **Connect automatically** on both PCs and wait for discovery. |
+| `Wrong pairing code` | The code for the local PC was entered | Enter the code displayed on the remote PC. |
+| Connection timed out | Firewall or antivirus blocks the connection | Check the firewall configuration on the remote PC. |
+| A shared folder is not visible | The file list has not refreshed | Wait for the refresh interval or select **Top** / **Refresh**. |
+| `Too many wrong codes` | Pairing lockout triggered | Wait one minute before retrying. |
 
-### Connect by IP (when discovery is blocked)
+### Connect by IP
 
-On the PC that can't see the other: **Connect by IP...** → enter the address shown at the top of the
-**other** PC's window (e.g. `169.254.12.34`) and its pairing code. Outgoing connections are usually not
-blocked by antivirus software.
+If discovery is blocked, select **Connect by IP...** on the PC initiating the connection. Enter the IP address displayed in the other PC's EasyLAN window and that PC's pairing code.
 
-## :file_folder: Project structure
+## Project structure
 
 ```text
 EasyLAN/
-├── easylan.py               # The whole application (UI, networking, transfer engine)
-├── Start-EasyLAN.bat        # Double-click launcher for Windows
-├── Build-EXE-optional.bat   # Builds a single EasyLAN.exe with PyInstaller
+├── easylan.py               # Application, UI, networking, and transfer engine
+├── Start-EasyLAN.bat        # Windows launcher
+├── Build-EXE-optional.bat   # Optional PyInstaller build
 ├── tests/
-│   └── test_core.py         # Scripted tests for the transfer engine
+│   └── test_core.py         # Transfer engine tests
 ├── assets/
 │   └── screenshot.png
 └── README.md
 ```
 
-`easylan.py` is organised in clearly separated layers: configuration → wire protocol → server /
-client → discovery → transfer jobs → Windows network setup → tkinter UI.
+The application is organized into configuration, wire protocol, server/client, discovery, transfer jobs, Windows network setup, and Tkinter UI components.
 
-## :package: Build a standalone EXE (optional)
+## Build standalone executable
 
-If you'd rather not install Python on the second PC, build once and copy the result:
+Run:
 
 ```bat
 Build-EXE-optional.bat
 ```
 
-This installs PyInstaller and produces `dist\EasyLAN.exe`. Unsigned executables can trigger
-SmartScreen or antivirus warnings, which is expected for self-built programs.
+The script installs PyInstaller and builds:
 
-## :test_tube: Testing
+```text
+dist\EasyLAN.exe
+```
+
+Unsigned executables may trigger Windows SmartScreen or antivirus warnings.
+
+## Tests
+
+Run:
 
 ```bash
 python tests/test_core.py
 ```
 
-The script starts two EasyLAN servers on `localhost` and verifies: pairing-code authentication, wrong-code
-rejection, brute-force lockout, folder browsing, **folder** upload and download of multi-MB files,
-resuming a partial download, automatic retry after a corrupted partial upload, and rejection of
-path-traversal attempts.
+The test script starts two EasyLAN servers on `localhost` and tests:
 
-**Not covered by automated tests:** the Windows-specific code (adapter configuration, firewall rules,
-administrator elevation) and real-cable behaviour. These are validated manually.
+- Pairing-code authentication.
+- Rejection of incorrect pairing codes.
+- Brute-force lockout.
+- Folder browsing.
+- Multi-megabyte folder uploads and downloads.
+- Resuming partial downloads.
+- Retrying corrupted partial uploads.
+- Rejection of path traversal attempts.
 
-## :compass: Roadmap
+The automated tests do not cover Windows adapter configuration, firewall rules, administrator elevation, or physical Ethernet connections.
+
+## Roadmap
 
 - [x] Automatic discovery and pairing
 - [x] Two-way file and folder transfer with SHA-256 verification
 - [x] Resume after interruption
-- [x] Automatic link-local IP preparation and firewall rules (Windows)
-- [x] Diagnostics, *Connect by IP*, restore network settings
+- [x] Automatic link-local IP configuration and firewall rules
+- [x] Diagnostics and manual IP connection
+- [x] Restore network settings
 - [ ] Drag and drop
 - [ ] Encrypted transport (TLS)
-- [ ] Pause / resume buttons and a transfer queue
+- [ ] Pause and resume controls
+- [ ] Transfer queue
 - [ ] Signed Windows installer
 - [ ] macOS and Linux support
 
-## :handshake: Contributing
-
-Bug reports and pull requests are welcome.
+## Contributing
 
 1. Fork the repository and create a branch.
-2. Make your change; keep `easylan.py` dependency-free (standard library only).
-3. Run `python tests/test_core.py`.
-4. Open a pull request describing what changed and how you tested it, including your Windows version if
-   the change touches networking.
+2. Make the changes. Keep `easylan.py` dependency-free.
+3. Run the test suite:
 
-## :grey_question: Support
+   ```bash
+   python tests/test_core.py
+   ```
 
-Open a GitHub issue and include: your Windows versions on both PCs, whether either has third-party
-antivirus, the output of **Diagnose**, and `%APPDATA%\EasyLAN\easylan.log`.
+4. Open a pull request with a summary of the changes and test results. Include the Windows version for changes involving networking.
 
-If you find a security vulnerability, please do **not** post details publicly; contact the maintainer
-privately first.
+## Support
 
-## :page_facing_up: License
+Report bugs through GitHub Issues. Include:
 
-No license has been selected yet. Until a `LICENSE` file is added to this repository, all rights are
-reserved by the author. Add a license (for example MIT or Apache-2.0) before encouraging others to
-reuse or redistribute the code.
+- Windows versions on both PCs.
+- Whether either PC uses third-party antivirus software.
+- The output from **Diagnose**.
+- `%APPDATA%\EasyLAN\easylan.log`.
 
-## :pray: Acknowledgments
+Report security vulnerabilities privately rather than posting exploit details publicly.
 
-Built with the Python standard library only (`tkinter`, `socket`, `hashlib`, `hmac`).
+## License
+
+No license file is currently included. All rights are reserved by the author unless a license is added to the repository.
+
+## Acknowledgments
+
+EasyLAN uses Python standard-library modules, including `tkinter`, `socket`, `hashlib`, and `hmac`.
