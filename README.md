@@ -181,17 +181,26 @@ If discovery is blocked, select **Connect by IP...** on the PC initiating the co
 
 ```text
 EasyLAN/
-├── easylan.py               # Application, UI, networking, and transfer engine
-├── Start-EasyLAN.bat        # Windows launcher
-├── Build-EXE-optional.bat   # Optional PyInstaller build
+├── easylan.py               # Compatibility launcher
+├── easylan_app/
+│   ├── __init__.py          # Application package
+│   ├── __main__.py          # Package entry point
+│   ├── core.py              # Configuration, protocol, and filesystem helpers
+│   ├── gui.py               # Tkinter user interface
+│   ├── main.py              # Application and setup command dispatch
+│   ├── network.py           # Peer discovery and client/server connections
+│   ├── transfers.py         # Transfer jobs and resumable file operations
+│   └── windows.py           # Windows network setup and diagnostics
 ├── tests/
-│   └── test_core.py         # Transfer engine tests
-├── assets/
-│   └── screenshot.png
+│   ├── __init__.py
+│   ├── test_core.py         # Core and transfer tests
+│   └── test_main.py         # Application entry-point tests
+├── Build-EXE-optional.bat   # Optional PyInstaller build
+├── Start-EasyLAN.bat        # Windows launcher
 └── README.md
 ```
 
-The application is organized into configuration, wire protocol, server/client, discovery, transfer jobs, Windows network setup, and Tkinter UI components.
+The `easylan_app` package separates configuration and protocol helpers, networking, transfers, Windows network management, and the Tkinter interface. The root `easylan.py` script remains as a compatibility launcher.
 
 ## Build standalone executable
 
