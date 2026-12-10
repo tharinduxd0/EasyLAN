@@ -15,7 +15,7 @@ except ImportError:  # core remains importable on Python builds without Tcl/Tk
 
 from .core import (
     APP, IS_WIN, TCP_PORT, AuthError, Cancelled, Config, default_data_dir,
-    entry_info, explain, fmt_code, fmt_size, list_drives, local_ips,
+    entry_info, explain, fmt_code, fmt_size, list_drives, local_ips, log,
 )
 from .network import Client, Discovery, Server
 from .transfers import Job, run_get, run_send
@@ -138,6 +138,9 @@ if tk:
             self.events = queue.Queue()
             self.jobs = []
             self.job_rows = {}
+            self.queue_condition = threading.Condition()
+            self.queue_worker = None
+            self.queue_stopping = False
             self.cur_peer = None
             self.net_text = "Checking Ethernet..."
             self.my_ips = []
@@ -404,18 +407,31 @@ if tk:
 
             tf = ttk.Frame(r, style="Card.TFrame", padding=(10, 8))
             tf.pack(fill="x", padx=18, pady=(0, 8))
-            ttk.Label(tf, text="Transfers", style="PaneTitle.TLabel").pack(side="left")
-            ttk.Button(tf, text="Cancel selected", style="Danger.TButton",
-                       command=self.cancel).pack(side="right")
+            ttk.Label(tf, text="Transfer queue", style="PaneTitle.TLabel").pack(side="left")
+            controls = ttk.Frame(tf, style="Card.TFrame")
+            controls.pack(side="right")
+            self.pause_btn = ttk.Button(controls, text="Pause", command=self.pause_selected,
+                                        state="disabled")
+            self.pause_btn.pack(side="left", padx=(0, 6))
+            self.resume_btn = ttk.Button(controls, text="Resume", command=self.resume_selected,
+                                         state="disabled")
+            self.resume_btn.pack(side="left", padx=(0, 6))
+            self.cancel_btn = ttk.Button(controls, text="Cancel selected", style="Danger.TButton",
+                                         command=self.cancel, state="disabled")
+            self.cancel_btn.pack(side="left")
             table_wrap = ttk.Frame(r, style="Card.TFrame")
             table_wrap.pack(fill="x", padx=18, pady=(0, 8))
             self.tx = ttk.Treeview(table_wrap, columns=("kind", "size", "prog", "speed", "status"),
-                                   height=4, style="Transfers.Treeview")
-            for c, t, w in (("#0", "Name", 260), ("kind", "Type", 60), ("size", "Size", 90),
-                            ("prog", "Progress", 80), ("speed", "Speed", 100), ("status", "Status", 300)):
+                                   height=5, style="Transfers.Treeview", selectmode="extended")
+            for c, t, w in (("#0", "Name", 240), ("kind", "Type", 70), ("size", "Total size", 90),
+                            ("prog", "Progress / transferred", 230), ("speed", "Speed", 100),
+                            ("status", "Status", 250)):
                 self.tx.heading(c, text=t)
                 self.tx.column(c, width=w)
+            self.tx.bind("<<TreeviewSelect>>", lambda _: self.update_queue_controls())
             self.tx.pack(fill="x", padx=8, pady=8)
+            ttk.Label(r, text="Transfers run one at a time in queue order. Queue state is kept for this session only.",
+                      style="Muted.TLabel").pack(anchor="w", padx=20, pady=(0, 6))
             self.status_var = tk.StringVar(value="Ready. Plug in the cable and open EasyLAN on the other PC.")
             ttk.Label(r, textvariable=self.status_var, anchor="w",
                       background="#EAF0F8", foreground="#4B5871",
@@ -538,8 +554,18 @@ if tk:
 
         # ---- transfers
         def add_job(self, job):
-            self.jobs.append(job)
-            self.job_rows[job] = self.tx.insert("", 0, text=job.name)
+            self.job_rows[job] = self.tx.insert("", "end", text=job.name)
+
+        def enqueue_job(self, job, fn, refresh_pane):
+            job.work = fn
+            job.refresh_pane = refresh_pane
+            self.add_job(job)
+            with self.queue_condition:
+                self.jobs.append(job)
+                if not self.queue_worker or not self.queue_worker.is_alive():
+                    self.queue_worker = threading.Thread(target=self.queue_loop, daemon=True)
+                    self.queue_worker.start()
+                self.queue_condition.notify_all()
 
         def send(self, paths=None):
             if paths is None:
@@ -553,8 +579,7 @@ if tk:
                 self.status(str(e))
                 return
             job = Job("Send", Path(paths[0]).name + (f" (+{len(paths) - 1})" if len(paths) > 1 else ""))
-            self.add_job(job)
-            self.run_job(job, lambda: run_send(job, c, paths), self.remote)
+            self.enqueue_job(job, lambda: run_send(job, c, paths), self.remote)
 
         def get(self, entries=None, dest_dir=None):
             sel = self.remote.selected() if entries is None else entries
@@ -569,47 +594,103 @@ if tk:
             dest = dest_dir or self.local.path or self.cfg.recv_dir
             items = [(e["name"], self.remote.join(e["name"]), e["dir"], e["size"]) for e in sel]
             job = Job("Get", sel[0]["name"] + (f" (+{len(sel) - 1})" if len(sel) > 1 else ""))
-            self.add_job(job)
             self.status(f"Downloading into: {dest}")
-            self.run_job(job, lambda: run_get(job, c, items, dest), self.local)
+            self.enqueue_job(job, lambda: run_get(job, c, items, dest), self.local)
 
-        def run_job(self, job, fn, refresh_pane):
-            def work():
+        def queue_loop(self):
+            while True:
+                with self.queue_condition:
+                    job = next((item for item in self.jobs if item.state == Job.QUEUED), None)
+                    while job is None and not self.queue_stopping:
+                        self.queue_condition.wait()
+                        job = next((item for item in self.jobs if item.state == Job.QUEUED), None)
+                    if self.queue_stopping:
+                        return
+                    if not job.start():
+                        continue
                 try:
-                    fn()
-                    job.status = "Done"
+                    job.work()
                 except Cancelled:
-                    job.status = "Cancelled"
+                    job.finish(Job.CANCELLED)
                 except Exception as e:
                     log(f"job failed: {e!r}")
-                    job.status = f"Failed: {explain(e)}"
-                job.t_end = time.time()
-                job.finished = True
-                self.ui_q.put(lambda: refresh_pane.go(refresh_pane.path, quiet=True))
-            threading.Thread(target=work, daemon=True).start()
+                    job.finish(Job.FAILED, explain(e))
+                else:
+                    job.finish(Job.COMPLETED)
+                self.ui_q.put(lambda pane=job.refresh_pane: pane.go(pane.path, quiet=True))
+                with self.queue_condition:
+                    self.queue_condition.notify_all()
+
+        def selected_jobs(self):
+            rows = set(self.tx.selection())
+            return [job for job, row in self.job_rows.items() if row in rows]
+
+        def update_queue_controls(self):
+            selected = self.selected_jobs()
+            self.pause_btn.configure(state="normal" if any(
+                job.state in (Job.QUEUED, Job.TRANSFERRING) for job in selected) else "disabled")
+            self.resume_btn.configure(state="normal" if any(
+                job.state == Job.PAUSED for job in selected) else "disabled")
+            self.cancel_btn.configure(state="normal" if any(
+                job.state not in Job.TERMINAL and job.state != Job.CANCELLING for job in selected)
+                else "disabled")
+
+        def pause_selected(self):
+            paused = sum(job.pause() for job in self.selected_jobs())
+            with self.queue_condition:
+                self.queue_condition.notify_all()
+            self.status(f"Paused {paused} transfer(s)." if paused else "No selected transfer can be paused.")
+            self.update_queue_controls()
+
+        def resume_selected(self):
+            resumed = sum(job.resume() for job in self.selected_jobs())
+            with self.queue_condition:
+                self.queue_condition.notify_all()
+            self.status(f"Resumed {resumed} transfer(s)." if resumed else "No selected transfer can be resumed.")
+            self.update_queue_controls()
 
         def cancel(self):
-            for iid in self.tx.selection():
-                for j, r in self.job_rows.items():
-                    if r == iid:
-                        j.cancel.set()
+            cancelled = sum(job.request_cancel() for job in self.selected_jobs())
+            with self.queue_condition:
+                self.queue_condition.notify_all()
+            self.status(f"Cancelled {cancelled} transfer(s)." if cancelled else "No selected transfer can be cancelled.")
+            self.update_queue_controls()
 
         def update_jobs(self):
             for j, iid in self.job_rows.items():
                 j.tick()
                 if j.total:
                     pct = f"{100 * min(j.done, j.total) / j.total:.0f}%"
+                elif j.state == Job.COMPLETED:
+                    pct = "100%"
+                elif j.state == Job.QUEUED:
+                    pct = "Waiting"
                 else:
-                    pct = "100%" if j.finished and j.status == "Done" else "..."
-                status = j.status
-                if j.finished and j.status == "Done":
-                    status = f"Done in {j.t_end - j.t0:.1f}s"
-                elif not j.finished and j.speed > 0 and j.total:
-                    status += f" - {max(0, (j.total - j.done) / j.speed):.0f}s left"
+                    pct = "Preparing"
+                total = fmt_size(j.total) if j.total or j.state != Job.QUEUED else "—"
+                progress = f"{pct} · {fmt_size(j.done)} / {total}"
+                status = {
+                    Job.QUEUED: "Waiting",
+                    Job.PAUSED: "Paused",
+                    Job.CANCELLING: "Cancelling",
+                    Job.CANCELLED: "Cancelled",
+                    Job.COMPLETED: "Completed",
+                    Job.FAILED: f"Failed: {j.error}",
+                }.get(j.state, f"Transferring · {j.status}")
+                if j.state == Job.COMPLETED and j.t_end is not None:
+                    status += f" · {j.active_time:.1f}s"
+                elif j.state == Job.TRANSFERRING and j.speed > 0 and j.total:
+                    status += f" · {max(0, (j.total - j.done) / j.speed):.0f}s left"
                 spd = f"{fmt_size(j.speed)}/s" if j.speed > 0 else ""
-                if j.finished and spd:
-                    spd = "avg " + spd
-                self.tx.item(iid, values=(j.kind, fmt_size(j.total), pct, spd, status))
+                self.tx.item(iid, values=(j.kind, total, progress, spd, status))
+            self.update_queue_controls()
+
+        def stop_queue(self):
+            with self.queue_condition:
+                self.queue_stopping = True
+                for job in self.jobs:
+                    job.request_cancel()
+                self.queue_condition.notify_all()
 
         # ---- network / setup
         def net_loop(self):
@@ -677,6 +758,7 @@ if tk:
                 if messagebox.askyesno(APP, "EasyLAN changed your Ethernet settings.\nRestore the original network settings now?\n"
                                             "(Windows will ask for permission.)"):
                     self.restore()
+            self.stop_queue()
             self.root.destroy()
 
         # ---- sharing dialog

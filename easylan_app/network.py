@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 from .core import (
-    APP, CHUNK, PROTO, TCP_PORT, UDP_PORT, AuthError, Cancelled, FatalError,
+    APP, CHUNK, PROTO, TCP_PORT, UDP_PORT, AuthError, Cancelled, FatalError, TransferPaused,
     bcast_for, entry_info, local_ips, log, mac, recv_msg, resolve, roots_map,
     safe_part, safe_rel, send_msg, sha256_file, unique_path,
 )
@@ -285,7 +285,7 @@ class Client:
             raise FatalError(r.get("error", "Request failed"))
         return r
 
-    def upload_file(self, local, rel, progress, cancel):
+    def upload_file(self, local, rel, progress, cancel, job=None):
         size = os.path.getsize(local)
         s = self.connect()
         try:
@@ -298,6 +298,10 @@ class Client:
             with open(local, "rb") as f:
                 rem = off
                 while rem:
+                    if job:
+                        job.checkpoint()
+                    elif cancel.is_set():
+                        raise Cancelled()
                     b = f.read(min(CHUNK, rem))
                     if not b:
                         raise OSError("file changed")
@@ -306,7 +310,9 @@ class Client:
                 sent = off
                 progress(sent)
                 while sent < size:
-                    if cancel.is_set():
+                    if job:
+                        job.checkpoint()
+                    elif cancel.is_set():
                         raise Cancelled()
                     b = f.read(min(CHUNK, size - sent))
                     if not b:
@@ -319,10 +325,22 @@ class Client:
             r = recv_msg(s)
             if not r.get("ok"):
                 raise OSError(r.get("error", "Transfer failed"))
+        except (TransferPaused, Cancelled):
+            try:
+                s.shutdown(socket.SHUT_WR)
+            except OSError:
+                pass
+            try:
+                s.settimeout(65)
+                while s.recv(CHUNK):
+                    pass
+            except OSError as e:
+                raise FatalError("Could not confirm the remote partial file was closed safely") from e
+            raise
         finally:
             s.close()
 
-    def download_file(self, vpath, dest, progress, cancel):
+    def download_file(self, vpath, dest, progress, cancel, job=None):
         dest = Path(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
         part = Path(str(dest) + ".part")
@@ -340,7 +358,9 @@ class Client:
             progress(got)
             with open(part, "ab" if off else "wb") as f:
                 while got < size:
-                    if cancel.is_set():
+                    if job:
+                        job.checkpoint()
+                    elif cancel.is_set():
                         raise Cancelled()
                     b = s.recv(min(CHUNK, size - got))
                     if not b:

@@ -197,6 +197,10 @@ class Cancelled(Exception):
     pass
 
 
+class TransferPaused(Exception):
+    pass
+
+
 # --------------------------------------------------------------------------- sharing / path mapping
 def roots_map(cfg):
     m = {}

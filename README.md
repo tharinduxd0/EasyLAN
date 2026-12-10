@@ -23,6 +23,8 @@ The application uses Python's standard library and provides a Windows desktop in
 - File transfers streamed in 1 MB chunks.
 - SHA-256 verification after transfer.
 - Retry and resume support for interrupted transfers.
+- Pause and resume active or queued transfers while preserving partial-file progress.
+- A sequential transfer queue with per-job status, progress, speed, and remaining-time estimates.
 - Transfer progress, speed, remaining time, and cancellation.
 - Six-digit pairing code with mutual challenge-response authentication.
 - Configurable shared folders.
@@ -88,7 +90,7 @@ Python for Windows: https://www.python.org/downloads/windows/
 
 ### Windows executable
 
-Download `EasyLAN-v1.1.0-Windows-x64.exe` from the [GitHub Releases page](https://github.com/tharinduxd0/EasyLAN/releases). Double-click the executable to launch EasyLAN; no Python installation or manual dependency setup is required.
+Download `EasyLAN-v1.2.0-Windows-x64.exe` from the [GitHub Releases page](https://github.com/tharinduxd0/EasyLAN/releases). Double-click the executable to launch EasyLAN; no Python installation or manual dependency setup is required.
 
 Windows SmartScreen or antivirus software may warn about an unsigned executable. Verify the downloaded file by matching the SHA-256 checksum published with the release before running it.
 
@@ -119,11 +121,16 @@ Drag selected remote items from **Other PC** to **This PC** to download them. Dr
 
 You can also use the **Send >>** and **<< Get** buttons as before. Use Ctrl-click or Shift-click to select multiple items before dragging.
 
+Every send or download is added to the **Transfer queue** and runs in FIFO order, one transfer at a time. Select one or more queue rows and use **Pause**, **Resume**, or **Cancel selected**. An active transfer pauses at a safe chunk boundary; resuming continues from its local or remote partial file rather than restarting completed bytes. A queued item can be paused; the scheduler may run later, unpaused items while it waits. Pausing the active item keeps the single transfer slot occupied until it is resumed or cancelled.
+
+Queue statuses include **Waiting**, **Transferring**, **Paused**, **Completed**, **Failed**, **Cancelling**, and **Cancelled**. The queue is held in memory for the current application session and is not restored after restarting EasyLAN. Partial data from interrupted transfers may be reused by starting the same transfer again.
+
 | Operation | Action |
 |---|---|
 | Send files or folders | Select items in **This PC** and select **Send >>** |
 | Download files or folders | Open the destination in **This PC**, select items in **Other PC**, and select **<< Get** |
-| Cancel a transfer | Select the transfer and select **Cancel selected** |
+| Pause or resume queued work | Select one or more eligible queue rows and select **Pause** or **Resume** |
+| Cancel queued or active work | Select queue rows and select **Cancel selected** |
 | Navigate to the parent folder | Select **Up** |
 | Navigate to the root folder | Select **Top** |
 
@@ -208,7 +215,8 @@ EasyLAN/
 │   ├── __init__.py
 │   ├── test_core.py         # Core and transfer tests
 │   ├── test_main.py         # Application entry-point tests
-│   └── test_gui.py          # File browser interaction tests
+│   ├── test_gui.py          # File browser interaction tests
+│   └── test_transfers.py    # Pause/resume and queue integration tests
 ├── Build-EXE-optional.bat   # Optional PyInstaller build
 ├── Start-EasyLAN.bat        # Windows launcher
 └── README.md
@@ -227,7 +235,7 @@ Build-EXE-optional.bat
 The script installs PyInstaller and builds:
 
 ```text
-dist\EasyLAN-v1.1.0-Windows-x64.exe
+dist\EasyLAN-v1.2.0-Windows-x64.exe
 ```
 
 Unsigned executables may trigger Windows SmartScreen or antivirus warnings.
@@ -240,7 +248,7 @@ Run:
 python -m unittest discover -s tests -v
 ```
 
-The suite covers configuration persistence, path and size helpers, application command dispatch, drag direction, multi-item send routing, local folder destination selection, same-pane drops, and click/release behavior. It does not simulate physical mouse input, paired-PC network transfers, Windows adapter configuration, firewall rules, administrator elevation, or physical Ethernet connections.
+The suite covers configuration persistence, application command dispatch, drag/drop routing, queue ordering and failure recovery, cancellation and repeated pause/resume actions, plus real loopback-server uploads and downloads paused mid-file and verified after resume. It does not simulate physical mouse input, Windows adapter configuration, firewall rules, administrator elevation, or physical Ethernet connections.
 
 ## Roadmap
 
@@ -251,9 +259,9 @@ The suite covers configuration persistence, path and size helpers, application c
 - [x] Diagnostics and manual IP connection
 - [x] Restore network settings
 - [x] Drag and drop between the local and remote file panes
+- [x] Pause and resume controls
+- [x] Sequential transfer queue
 - [ ] Encrypted transport (TLS)
-- [ ] Pause and resume controls
-- [ ] Transfer queue
 - [ ] Signed Windows installer
 - [ ] macOS and Linux support
 
