@@ -19,6 +19,7 @@ The application uses Python's standard library and provides a Windows desktop in
 - Automatic peer discovery over UDP.
 - Manual connection by IP address.
 - Two-way file and folder browsing.
+- Drag files and folders between the local and remote panes to send or download them.
 - File transfers streamed in 1 MB chunks.
 - SHA-256 verification after transfer.
 - Retry and resume support for interrupted transfers.
@@ -87,7 +88,7 @@ Python for Windows: https://www.python.org/downloads/windows/
 
 ### Windows executable
 
-Download `EasyLAN-v1.0.0-Windows-x64.exe` from the latest GitHub release. Double-click the executable to launch EasyLAN; no Python installation or manual dependency setup is required.
+Download `EasyLAN-v1.1.0-Windows-x64.exe` from the [GitHub Releases page](https://github.com/tharinduxd0/EasyLAN/releases). Double-click the executable to launch EasyLAN; no Python installation or manual dependency setup is required.
 
 Windows SmartScreen or antivirus software may warn about an unsigned executable. Verify the downloaded file by matching the SHA-256 checksum published with the release before running it.
 
@@ -111,6 +112,12 @@ Each PC displays its own pairing code. Select the other PC and enter the code di
 For two-way browsing, complete pairing in both directions. The pairing code is saved after a successful connection.
 
 ### File transfers
+
+Drag selected files or folders from **This PC** to **Other PC** to send them to the other computer. They are saved in that computer's configured download destination.
+
+Drag selected remote items from **Other PC** to **This PC** to download them. Dropping on a local folder downloads there; dropping on a file or blank space uses the currently open local folder. If the local pane is at its root, downloads use the configured EasyLAN download destination unless you drop directly on a drive.
+
+You can also use the **Send >>** and **<< Get** buttons as before. Use Ctrl-click or Shift-click to select multiple items before dragging.
 
 | Operation | Action |
 |---|---|
@@ -200,7 +207,8 @@ EasyLAN/
 ├── tests/
 │   ├── __init__.py
 │   ├── test_core.py         # Core and transfer tests
-│   └── test_main.py         # Application entry-point tests
+│   ├── test_main.py         # Application entry-point tests
+│   └── test_gui.py          # File browser interaction tests
 ├── Build-EXE-optional.bat   # Optional PyInstaller build
 ├── Start-EasyLAN.bat        # Windows launcher
 └── README.md
@@ -219,7 +227,7 @@ Build-EXE-optional.bat
 The script installs PyInstaller and builds:
 
 ```text
-dist\EasyLAN.exe
+dist\EasyLAN-v1.1.0-Windows-x64.exe
 ```
 
 Unsigned executables may trigger Windows SmartScreen or antivirus warnings.
@@ -229,21 +237,10 @@ Unsigned executables may trigger Windows SmartScreen or antivirus warnings.
 Run:
 
 ```bash
-python tests/test_core.py
+python -m unittest discover -s tests -v
 ```
 
-The test script starts two EasyLAN servers on `localhost` and tests:
-
-- Pairing-code authentication.
-- Rejection of incorrect pairing codes.
-- Brute-force lockout.
-- Folder browsing.
-- Multi-megabyte folder uploads and downloads.
-- Resuming partial downloads.
-- Retrying corrupted partial uploads.
-- Rejection of path traversal attempts.
-
-The automated tests do not cover Windows adapter configuration, firewall rules, administrator elevation, or physical Ethernet connections.
+The suite covers configuration persistence, path and size helpers, application command dispatch, drag direction, multi-item send routing, local folder destination selection, same-pane drops, and click/release behavior. It does not simulate physical mouse input, paired-PC network transfers, Windows adapter configuration, firewall rules, administrator elevation, or physical Ethernet connections.
 
 ## Roadmap
 
@@ -253,7 +250,7 @@ The automated tests do not cover Windows adapter configuration, firewall rules, 
 - [x] Automatic link-local IP configuration and firewall rules
 - [x] Diagnostics and manual IP connection
 - [x] Restore network settings
-- [ ] Drag and drop
+- [x] Drag and drop between the local and remote file panes
 - [ ] Encrypted transport (TLS)
 - [ ] Pause and resume controls
 - [ ] Transfer queue
@@ -267,7 +264,7 @@ The automated tests do not cover Windows adapter configuration, firewall rules, 
 3. Run the test suite:
 
    ```bash
-   python tests/test_core.py
+   python -m unittest discover -s tests -v
    ```
 
 4. Open a pull request with a summary of the changes and test results. Include the Windows version for changes involving networking.

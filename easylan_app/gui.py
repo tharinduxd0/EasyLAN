@@ -21,6 +21,19 @@ from .network import Client, Discovery, Server
 from .transfers import Job, run_get, run_send
 from .windows import diagnose, get_ethernet_adapters, run_elevated
 
+
+def drag_transfer_direction(source_remote, target_remote):
+    if source_remote == target_remote:
+        return None
+    return "get" if source_remote else "send"
+
+
+def local_drop_destination(path, entry):
+    if entry and entry.get("dir"):
+        return os.path.join(path, entry["name"]) if path else entry["name"]
+    return path
+
+
 # --------------------------------------------------------------------------- GUI
 if tk:
     class Pane(ttk.Frame):
@@ -62,6 +75,7 @@ if tk:
             sb.pack(side="right", fill="y")
             self.tree.pack(fill="both", expand=True)
             self.tree.bind("<Double-1>", self.open)
+            self.tree.bind("<ButtonPress-1>", self.app.begin_drag)
 
         def join(self, name):
             if self.remote:
@@ -147,9 +161,12 @@ if tk:
                 messagebox.showerror(APP, f"Cannot listen on port {TCP_PORT} (is EasyLAN already running?)\n{e}")
             self.disc.start()
             self.root.protocol("WM_DELETE_WINDOW", self.close)
+            self.drag_state = None
             self.local.go(str(Path.home()))
             threading.Thread(target=self.net_loop, daemon=True).start()
             self.root.after(150, self.tick)
+            self.root.bind_all("<B1-Motion>", self.drag_motion, add="+")
+            self.root.bind_all("<ButtonRelease-1>", self.end_drag, add="+")
 
         # ---- infrastructure
         def bg(self, fn, ok=None, err=None):
@@ -167,6 +184,92 @@ if tk:
 
         def status(self, t):
             self.status_var.set(t)
+
+        def begin_drag(self, event):
+            widget = self.root.winfo_containing(event.x_root, event.y_root)
+            pane = self.pane_for_widget(widget)
+            if not pane or widget != pane.tree:
+                self.drag_state = None
+                return
+            item = pane.tree.identify_row(event.y)
+            if not item or item not in pane.entries:
+                self.drag_state = None
+                return
+            self.drag_state = {
+                "pane": pane,
+                "item": item,
+                "x": event.x_root,
+                "y": event.y_root,
+                "active": False,
+                "entries": None,
+            }
+
+        def drag_motion(self, event):
+            state = self.drag_state
+            if not state:
+                return
+            if not state["active"]:
+                if max(abs(event.x_root - state["x"]), abs(event.y_root - state["y"])) < 6:
+                    return
+                pane = state["pane"]
+                if state["item"] not in pane.tree.selection():
+                    pane.tree.selection_set(state["item"])
+                entries = pane.selected()
+                if not entries:
+                    self.drag_state = None
+                    return
+                state["entries"] = entries
+                state["active"] = True
+                self.root.configure(cursor="hand2")
+            target = self.pane_for_widget(self.widget_at(event.x_root, event.y_root))
+            direction = drag_transfer_direction(state["pane"].remote, target.remote) if target else None
+            if direction == "send":
+                self.status(f"Drop to send {len(state['entries'])} item(s) to {self.cur_peer_name()}")
+            elif direction == "get":
+                self.status(f"Drop to download {len(state['entries'])} item(s)")
+            else:
+                self.status("Drag selected files or folders to the opposite computer pane")
+
+        def end_drag(self, event):
+            state, self.drag_state = self.drag_state, None
+            self.root.configure(cursor="")
+            if not state or not state["active"]:
+                return
+            target = self.pane_for_widget(self.widget_at(event.x_root, event.y_root))
+            if not target:
+                self.status("Drop cancelled")
+                return
+            direction = drag_transfer_direction(state["pane"].remote, target.remote)
+            if direction == "send":
+                paths = [state["pane"].join(entry["name"]) for entry in state["entries"]]
+                self.send(paths=paths)
+            elif direction == "get":
+                target_item = target.tree.identify_row(event.y_root - target.tree.winfo_rooty())
+                target_entry = target.entries.get(target_item)
+                dest = local_drop_destination(target.path, target_entry)
+                self.get(entries=state["entries"], dest_dir=dest or self.cfg.recv_dir)
+            else:
+                self.status("Drop on the opposite computer pane to transfer these items")
+
+        def widget_at(self, x, y):
+            try:
+                return self.root.winfo_containing(x, y)
+            except tk.TclError:
+                return None
+
+        @staticmethod
+        def pane_for_widget(widget):
+            while widget is not None:
+                if isinstance(widget, Pane):
+                    return widget
+                widget = getattr(widget, "master", None)
+            return None
+
+        def cur_peer_name(self):
+            if not self.cur_peer:
+                return "Other PC"
+            peer = self.disc.online().get(self.cur_peer, {})
+            return peer.get("name", "Other PC")
 
         # ---- UI
         def build(self):
@@ -438,8 +541,9 @@ if tk:
             self.jobs.append(job)
             self.job_rows[job] = self.tx.insert("", 0, text=job.name)
 
-        def send(self):
-            paths = [self.local.join(e["name"]) for e in self.local.selected()]
+        def send(self, paths=None):
+            if paths is None:
+                paths = [self.local.join(e["name"]) for e in self.local.selected()]
             if not paths or not self.cur_peer:
                 self.status("Select a computer, then select files/folders in 'This PC' first.")
                 return
@@ -452,8 +556,8 @@ if tk:
             self.add_job(job)
             self.run_job(job, lambda: run_send(job, c, paths), self.remote)
 
-        def get(self):
-            sel = self.remote.selected()
+        def get(self, entries=None, dest_dir=None):
+            sel = self.remote.selected() if entries is None else entries
             if not sel or not self.cur_peer:
                 self.status("Select a computer, then select files/folders in 'Other PC' first.")
                 return
@@ -462,7 +566,7 @@ if tk:
             except Exception as e:
                 self.status(str(e))
                 return
-            dest = self.local.path or self.cfg.recv_dir
+            dest = dest_dir or self.local.path or self.cfg.recv_dir
             items = [(e["name"], self.remote.join(e["name"]), e["dir"], e["size"]) for e in sel]
             job = Job("Get", sel[0]["name"] + (f" (+{len(sel) - 1})" if len(sel) > 1 else ""))
             self.add_job(job)
