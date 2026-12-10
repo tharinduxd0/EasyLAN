@@ -5,7 +5,7 @@ Windows application for transferring files between two PCs over a direct Etherne
 ![Platform](https://img.shields.io/badge/Windows-10%20%7C%2011-0078D6?logo=windows&logoColor=white)
 ![Python](https://img.shields.io/badge/Python-3.9%2B-3776AB?logo=python&logoColor=white)
 ![Dependencies](https://img.shields.io/badge/dependencies-none-brightgreen)
-![Status](https://img.shields.io/badge/status-beta-orange)
+![Status](https://img.shields.io/badge/status-stable-brightgreen)
 
 ## Overview
 
@@ -84,6 +84,12 @@ EasyLAN does not disable Windows Firewall or change the network profile.
 Python for Windows: https://www.python.org/downloads/windows/
 
 ## Installation and launch
+
+### Windows executable
+
+Download `EasyLAN-v1.0.0-Windows-x64.exe` from the latest GitHub release. Double-click the executable to launch EasyLAN; no Python installation or manual dependency setup is required.
+
+Windows SmartScreen or antivirus software may warn about an unsigned executable. Verify the downloaded file by matching the SHA-256 checksum published with the release before running it.
 
 1. Copy the project folder to both PCs.
 2. Connect the PCs using an Ethernet cable.

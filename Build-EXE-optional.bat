@@ -1,17 +1,26 @@
 @echo off
+setlocal
 cd /d "%~dp0"
-python -m pip install pyinstaller
+
+echo Building EasyLAN v1.0.0...
+python -m pip install --upgrade pyinstaller
 if errorlevel 1 (
   echo Failed to install PyInstaller.
-  pause
   exit /b 1
 )
-python -m PyInstaller --onefile --noconsole --name EasyLAN easylan.py
+
+if exist dist rmdir /s /q dist
+if exist build rmdir /s /q build
+
+python -m PyInstaller --clean --noconfirm --onefile --noconsole ^
+  --name EasyLAN ^
+  --hidden-import=tkinter ^
+  easylan.py
 if errorlevel 1 (
   echo Build failed.
-  pause
   exit /b 1
 )
+
 echo.
-echo Done. Your EXE is in the "dist" folder. Copy it to both PCs.
-pause
+echo Build complete: dist\EasyLAN.exe
+exit /b 0
