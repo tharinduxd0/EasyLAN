@@ -25,27 +25,39 @@ from .windows import diagnose, get_ethernet_adapters, run_elevated
 if tk:
     class Pane(ttk.Frame):
         def __init__(self, master, app, title, loader, remote):
-            super().__init__(master)
+            super().__init__(master, style="Pane.TFrame")
             self.app, self.loader, self.remote, self.path = app, loader, remote, ""
             self.entries = {}
-            ttk.Label(self, text=title, font=("Segoe UI", 11, "bold")).pack(anchor="w")
-            bar = ttk.Frame(self)
-            bar.pack(fill="x", pady=2)
-            ttk.Button(bar, text="Top", width=5, command=lambda: self.go("")).pack(side="left")
-            ttk.Button(bar, text="Up", width=5, command=self.up).pack(side="left", padx=2)
-            ttk.Button(bar, text="Refresh", width=8, command=lambda: self.go(self.path)).pack(side="left")
+            header = ttk.Frame(self, style="PaneHeader.TFrame")
+            header.pack(fill="x", padx=10, pady=(10, 6))
+            ttk.Label(header, text=title, style="PaneTitle.TLabel").pack(side="left")
+            ttk.Label(header, text="Other computer" if remote else "This computer",
+                      style="PaneSubtitle.TLabel").pack(side="right")
+
+            bar = ttk.Frame(self, style="Pane.TFrame")
+            bar.pack(fill="x", padx=10, pady=(0, 8))
+            ttk.Button(bar, text="Top", width=5, style="Tool.TButton",
+                       command=lambda: self.go("")).pack(side="left")
+            ttk.Button(bar, text="Up", width=5, style="Tool.TButton",
+                       command=self.up).pack(side="left", padx=(4, 0))
+            ttk.Button(bar, text="Refresh", width=8, style="Tool.TButton",
+                       command=lambda: self.go(self.path)).pack(side="left", padx=(4, 8))
             self.var = tk.StringVar()
-            e = ttk.Entry(bar, textvariable=self.var)
+            e = ttk.Entry(bar, textvariable=self.var, style="Path.TEntry")
             e.pack(side="left", fill="x", expand=True, padx=2)
             e.bind("<Return>", lambda _: self.go(self.var.get().strip()))
-            self.tree = ttk.Treeview(self, columns=("size", "mod"), selectmode="extended", height=12)
+            table = ttk.Frame(self, style="Pane.TFrame")
+            table.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+            self.tree = ttk.Treeview(table, columns=("size", "mod"), selectmode="extended",
+                                     height=12, style="Files.Treeview")
             self.tree.heading("#0", text="Name")
             self.tree.heading("size", text="Size")
             self.tree.heading("mod", text="Modified")
-            self.tree.column("#0", width=260)
-            self.tree.column("size", width=80, anchor="e")
-            self.tree.column("mod", width=120)
-            sb = ttk.Scrollbar(self, command=self.tree.yview)
+            self.tree.column("#0", width=270, minwidth=160)
+            self.tree.column("size", width=82, anchor="e")
+            self.tree.column("mod", width=128, anchor="w")
+            sb = ttk.Scrollbar(table, orient="vertical", command=self.tree.yview,
+                               style="Modern.Vertical.TScrollbar")
             self.tree.configure(yscrollcommand=sb.set)
             sb.pack(side="right", fill="y")
             self.tree.pack(fill="both", expand=True)
@@ -91,7 +103,8 @@ if tk:
             for i, e in enumerate(ents):
                 mod = time.strftime("%Y-%m-%d %H:%M", time.localtime(e["mtime"])) if e["mtime"] else ""
                 self.entries[str(i)] = e
-                self.tree.insert("", "end", iid=str(i), text=("\U0001F4C1 " if e["dir"] else "\U0001F4C4 ") + e["name"],
+                self.tree.insert("", "end", iid=str(i),
+                                 text=("> " if e["dir"] else "  ") + e["name"],
                                  values=("" if e["dir"] else fmt_size(e["size"]), mod))
                 if e["name"] in sel:
                     self.tree.selection_add(str(i))
@@ -158,67 +171,152 @@ if tk:
         # ---- UI
         def build(self):
             r = self.root
-            top = ttk.Frame(r, padding=8)
+            r.configure(bg="#F4F7FB")
+            r.minsize(980, 680)
+            r.geometry("1280x820")
+            style = ttk.Style(r)
+            try:
+                style.theme_use("clam")
+            except tk.TclError:
+                pass
+            style.configure(".", font=("Segoe UI", 9), background="#F4F7FB", foreground="#172033")
+            style.configure("TFrame", background="#F4F7FB")
+            style.configure("Pane.TFrame", background="#FFFFFF")
+            style.configure("PaneHeader.TFrame", background="#FFFFFF")
+            style.configure("Card.TFrame", background="#FFFFFF", borderwidth=0, relief="flat")
+            style.configure("Header.TFrame", background="#FFFFFF")
+            style.configure("PaneTitle.TLabel", background="#FFFFFF", foreground="#172033",
+                            font=("Segoe UI", 13, "bold"))
+            style.configure("PaneSubtitle.TLabel", background="#FFFFFF", foreground="#7B8799")
+            style.configure("Brand.TLabel", background="#FFFFFF", foreground="#172033",
+                            font=("Segoe UI", 18, "bold"))
+            style.configure("Muted.TLabel", background="#FFFFFF", foreground="#7B8799")
+            style.configure("Status.TLabel", background="#EEF5FF", foreground="#315B8A",
+                            font=("Segoe UI", 9, "bold"))
+            style.configure("Section.TLabel", background="#F4F7FB", foreground="#4B5871",
+                            font=("Segoe UI", 8, "bold"))
+            style.configure("TButton", background="#FFFFFF", foreground="#31415F",
+                            borderwidth=1, focusthickness=0, padding=(10, 7), relief="solid")
+            style.map("TButton", background=[("active", "#EDF4FF"), ("pressed", "#DCEAFF")])
+            style.configure("Primary.TButton", background="#2563EB", foreground="#FFFFFF",
+                            borderwidth=0, padding=(12, 8), font=("Segoe UI", 9, "bold"))
+            style.map("Primary.TButton", background=[("active", "#1D4ED8"), ("pressed", "#1E40AF")])
+            style.configure("Danger.TButton", background="#FFFFFF", foreground="#B42318",
+                            borderwidth=1, padding=(10, 7))
+            style.configure("Tool.TButton", background="#F8FAFC", foreground="#4B5871",
+                            borderwidth=1, padding=(7, 5))
+            style.configure("Path.TEntry", fieldbackground="#F8FAFC", foreground="#29354A",
+                            borderwidth=1, padding=(8, 6), relief="solid")
+            style.configure("Files.Treeview", background="#FFFFFF", foreground="#273247",
+                            fieldbackground="#FFFFFF", borderwidth=0, rowheight=34,
+                            font=("Segoe UI", 9))
+            style.configure("Files.Treeview.Heading", background="#F1F5F9", foreground="#667085",
+                            borderwidth=0, padding=(8, 7), font=("Segoe UI", 9, "bold"))
+            style.map("Files.Treeview", background=[("selected", "#DCEAFF")],
+                      foreground=[("selected", "#174EA6")])
+            style.configure("Transfers.Treeview", background="#FFFFFF", foreground="#273247",
+                            fieldbackground="#FFFFFF", borderwidth=0, rowheight=36,
+                            font=("Segoe UI", 9))
+            style.configure("Transfers.Treeview.Heading", background="#F1F5F9", foreground="#667085",
+                            borderwidth=0, padding=(8, 7), font=("Segoe UI", 9, "bold"))
+            style.map("Transfers.Treeview", background=[("selected", "#DCEAFF")],
+                      foreground=[("selected", "#174EA6")])
+            style.configure("Modern.Vertical.TScrollbar", background="#C8D1DF",
+                            troughcolor="#F7F9FC", borderwidth=0, arrowsize=0)
+
+            top = ttk.Frame(r, style="Header.TFrame", height=72)
             top.pack(fill="x")
-            ttk.Label(top, text="EasyLAN", font=("Segoe UI", 18, "bold")).pack(side="left")
+            brand = ttk.Frame(top, style="Header.TFrame")
+            brand.pack(side="left", padx=18, pady=12)
+            ttk.Label(brand, text="EasyLAN", style="Brand.TLabel").pack(side="left")
             self.net_var = tk.StringVar()
-            ttk.Label(top, textvariable=self.net_var).pack(side="left", padx=16)
-            ttk.Button(top, text="Sharing...", command=self.sharing).pack(side="right", padx=2)
-            ttk.Button(top, text="Diagnose", command=self.run_diag).pack(side="right", padx=2)
-            ttk.Button(top, text="Connect by IP...", command=self.connect_ip).pack(side="right", padx=2)
-            ttk.Button(top, text="Connect automatically", command=self.fix).pack(side="right", padx=2)
+            ttk.Label(top, textvariable=self.net_var, style="Status.TLabel",
+                      padding=(10, 7)).pack(side="left", padx=(10, 0), pady=12)
+            actions = ttk.Frame(top, style="Header.TFrame")
+            actions.pack(side="right", padx=18, pady=12)
+            ttk.Button(actions, text="Connect automatically", style="Primary.TButton",
+                       command=self.fix).pack(side="left")
+            ttk.Button(actions, text="Connect by IP", command=self.connect_ip).pack(side="left", padx=(6, 0))
+            ttk.Button(actions, text="Diagnose", command=self.run_diag).pack(side="left", padx=(6, 0))
+            ttk.Button(actions, text="Sharing", command=self.sharing).pack(side="left", padx=(6, 0))
 
-            code = ttk.Frame(r, padding=(8, 0))
+            code = ttk.Frame(r, style="TFrame", padding=(18, 10, 18, 8))
             code.pack(fill="x")
-            ttk.Label(code, text=f"This computer: {self.cfg.name}   |   Pairing code:").pack(side="left")
-            ttk.Label(code, text=fmt_code(self.cfg.code), font=("Consolas", 14, "bold"), foreground="#0a5").pack(side="left", padx=6)
+            identity = ttk.Frame(code, style="Card.TFrame")
+            identity.pack(side="left", fill="x", expand=True)
+            ttk.Label(identity, text=self.cfg.name, style="PaneTitle.TLabel",
+                      padding=(12, 8, 12, 0)).pack(anchor="w")
+            ttk.Label(identity, text="This computer", style="Muted.TLabel",
+                      padding=(12, 1, 12, 8)).pack(anchor="w")
+            pairing = ttk.Frame(code, style="Card.TFrame")
+            pairing.pack(side="right", padx=(10, 0))
+            ttk.Label(pairing, text="PAIRING CODE", style="Muted.TLabel",
+                      padding=(12, 7, 12, 0)).pack(anchor="w")
+            ttk.Label(pairing, text=fmt_code(self.cfg.code),
+                      foreground="#2563EB", background="#FFFFFF",
+                      font=("Consolas", 16, "bold"), padding=(12, 0, 12, 8)).pack(anchor="w")
             self.ip_var = tk.StringVar()
-            ttk.Label(code, textvariable=self.ip_var, foreground="#666").pack(side="left", padx=10)
+            ttk.Label(code, textvariable=self.ip_var, style="Muted.TLabel").pack(side="right", padx=14)
 
-            share = ttk.Frame(r, padding=(8, 2))
+            share = ttk.Frame(r, padding=(18, 4, 18, 8), style="TFrame")
             share.pack(fill="x")
             self.full_var = tk.BooleanVar(value=self.cfg.full_access)
             ttk.Checkbutton(share, text="Let the other PC browse ALL my drives (C:, D: ...)",
                             variable=self.full_var, command=self.toggle_full).pack(side="left")
-            ttk.Label(share, text="  (off = only the folders in Sharing...)", foreground="#666").pack(side="left")
+            ttk.Label(share, text="Off = only folders selected in Sharing",
+                      style="Muted.TLabel").pack(side="left", padx=(8, 0))
 
-            main = ttk.Frame(r, padding=8)
+            main = ttk.Frame(r, padding=(18, 4, 18, 8), style="TFrame")
             main.pack(fill="both", expand=True)
-            left = ttk.Frame(main)
-            left.pack(side="left", fill="y", padx=(0, 8))
-            ttk.Label(left, text="Computers found", font=("Segoe UI", 11, "bold")).pack(anchor="w")
-            self.peer_list = tk.Listbox(left, width=30, height=8, exportselection=False)
-            self.peer_list.pack(fill="y")
+            left = ttk.Frame(main, width=210, style="Card.TFrame")
+            left.pack(side="left", fill="y", padx=(0, 10))
+            left.pack_propagate(False)
+            ttk.Label(left, text="Computers", style="PaneTitle.TLabel",
+                      padding=(12, 10, 12, 4)).pack(anchor="w")
+            self.peer_list = tk.Listbox(left, width=26, height=8, exportselection=False,
+                                        bg="#FFFFFF", fg="#273247", selectbackground="#DCEAFF",
+                                        selectforeground="#174EA6", activestyle="none",
+                                        highlightthickness=0, borderwidth=0, font=("Segoe UI", 9))
+            self.peer_list.pack(fill="both", expand=True, padx=8, pady=(4, 8))
             self.peer_list.bind("<<ListboxSelect>>", lambda _: self.connect_selected())
             self.peer_list.bind("<Double-1>", lambda _: self.connect_selected(force=True))
-            ttk.Button(left, text="Connect / re-enter code", command=lambda: self.connect_selected(force=True)).pack(fill="x", pady=4)
+            ttk.Button(left, text="Connect / enter code", style="Primary.TButton",
+                       command=lambda: self.connect_selected(force=True)).pack(fill="x", padx=8, pady=(0, 8))
             self.peer_ids, self.peer_sig = [], None
-            ttk.Label(left, text="Click a computer to connect.\nFirst time: type the code\nshown on THAT computer.",
-                      foreground="#666").pack(anchor="w", pady=4)
+            ttk.Label(left, text="Select a computer, then enter the code shown on that PC.",
+                      style="Muted.TLabel", wraplength=190).pack(anchor="w", padx=12, pady=(0, 10))
 
             panes = ttk.Frame(main)
             panes.pack(side="left", fill="both", expand=True)
             self.local = Pane(panes, self, "This PC", self.local_loader, False)
             self.local.pack(side="left", fill="both", expand=True)
-            mid = ttk.Frame(panes)
-            mid.pack(side="left", padx=6)
-            ttk.Button(mid, text="Send  >>", command=self.send).pack(pady=(60, 6))
-            ttk.Button(mid, text="<<  Get", command=self.get).pack()
+            mid = ttk.Frame(panes, style="TFrame", width=86)
+            mid.pack(side="left", fill="y", padx=5)
+            ttk.Label(mid, text="TRANSFER", style="Section.TLabel").pack(pady=(66, 8))
+            ttk.Button(mid, text="Send >>", style="Primary.TButton",
+                       command=self.send).pack(fill="x", pady=(0, 6))
+            ttk.Button(mid, text="<< Get", command=self.get).pack(fill="x")
             self.remote = Pane(panes, self, "Other PC", self.remote_loader, True)
             self.remote.pack(side="left", fill="both", expand=True)
 
-            tf = ttk.Frame(r, padding=8)
-            tf.pack(fill="x")
-            ttk.Label(tf, text="Transfers", font=("Segoe UI", 11, "bold")).pack(side="left")
-            ttk.Button(tf, text="Cancel selected", command=self.cancel).pack(side="right")
-            self.tx = ttk.Treeview(r, columns=("kind", "size", "prog", "speed", "status"), height=5)
+            tf = ttk.Frame(r, style="Card.TFrame", padding=(10, 8))
+            tf.pack(fill="x", padx=18, pady=(0, 8))
+            ttk.Label(tf, text="Transfers", style="PaneTitle.TLabel").pack(side="left")
+            ttk.Button(tf, text="Cancel selected", style="Danger.TButton",
+                       command=self.cancel).pack(side="right")
+            table_wrap = ttk.Frame(r, style="Card.TFrame")
+            table_wrap.pack(fill="x", padx=18, pady=(0, 8))
+            self.tx = ttk.Treeview(table_wrap, columns=("kind", "size", "prog", "speed", "status"),
+                                   height=4, style="Transfers.Treeview")
             for c, t, w in (("#0", "Name", 260), ("kind", "Type", 60), ("size", "Size", 90),
                             ("prog", "Progress", 80), ("speed", "Speed", 100), ("status", "Status", 300)):
                 self.tx.heading(c, text=t)
                 self.tx.column(c, width=w)
-            self.tx.pack(fill="x", padx=8)
+            self.tx.pack(fill="x", padx=8, pady=8)
             self.status_var = tk.StringVar(value="Ready. Plug in the cable and open EasyLAN on the other PC.")
-            ttk.Label(r, textvariable=self.status_var, relief="sunken", anchor="w").pack(fill="x", side="bottom")
+            ttk.Label(r, textvariable=self.status_var, anchor="w",
+                      background="#EAF0F8", foreground="#4B5871",
+                      padding=(18, 7)).pack(fill="x", side="bottom")
 
         def toggle_full(self):
             if self.full_var.get():
@@ -481,14 +579,23 @@ if tk:
         def sharing(self):
             w = tk.Toplevel(self.root)
             w.title("Sharing & settings")
-            w.geometry("540x450")
+            w.geometry("620x560")
+            w.configure(bg="#F4F7FB")
+            w.minsize(540, 500)
             w.transient(self.root)
-            ttk.Label(w, text="Computer name:").pack(anchor="w", padx=10, pady=(10, 0))
+            ttk.Label(w, text="Sharing settings", style="PaneTitle.TLabel",
+                      padding=(16, 14, 16, 8)).pack(anchor="w")
+            ttk.Label(w, text="Computer name").pack(anchor="w", padx=16, pady=(4, 4))
             name = tk.StringVar(value=self.cfg.name)
-            ttk.Entry(w, textvariable=name).pack(fill="x", padx=10)
-            ttk.Label(w, text="Folders the other PC may browse and download from:").pack(anchor="w", padx=10, pady=(10, 0))
-            lb = tk.Listbox(w, height=7)
-            lb.pack(fill="x", padx=10)
+            ttk.Entry(w, textvariable=name, style="Path.TEntry").pack(fill="x", padx=16)
+            ttk.Label(w, text="Shared folders").pack(anchor="w", padx=16, pady=(14, 4))
+            folders = ttk.Frame(w, style="Card.TFrame")
+            folders.pack(fill="both", expand=True, padx=16)
+            lb = tk.Listbox(folders, height=7, bg="#FFFFFF", fg="#273247",
+                            selectbackground="#DCEAFF", selectforeground="#174EA6",
+                            activestyle="none", highlightthickness=0, borderwidth=0,
+                            font=("Segoe UI", 9))
+            lb.pack(fill="both", expand=True, padx=8, pady=8)
             for p in self.cfg.shared:
                 lb.insert("end", p)
 
@@ -501,22 +608,22 @@ if tk:
                 for i in reversed(lb.curselection()):
                     lb.delete(i)
             bar = ttk.Frame(w)
-            bar.pack(anchor="w", padx=10, pady=3)
-            ttk.Button(bar, text="Add folder...", command=add).pack(side="left")
-            ttk.Button(bar, text="Remove", command=rem).pack(side="left", padx=4)
-            ttk.Label(w, text="(For access to everything, use the 'ALL my drives' tick-box on the main window.)",
-                      foreground="#666").pack(anchor="w", padx=10)
-            ttk.Label(w, text="Received files are saved in:").pack(anchor="w", padx=10, pady=(10, 0))
+            bar.pack(anchor="w", padx=16, pady=6)
+            ttk.Button(bar, text="Add folder", command=add).pack(side="left")
+            ttk.Button(bar, text="Remove", style="Danger.TButton", command=rem).pack(side="left", padx=(6, 0))
+            ttk.Label(w, text="For access to every drive, enable 'ALL my drives' on the main window.",
+                      style="Muted.TLabel").pack(anchor="w", padx=16)
+            ttk.Label(w, text="Download destination").pack(anchor="w", padx=16, pady=(12, 4))
             rd = tk.StringVar(value=self.cfg.recv_dir)
             row = ttk.Frame(w)
-            row.pack(fill="x", padx=10)
-            ttk.Entry(row, textvariable=rd).pack(side="left", fill="x", expand=True)
-            ttk.Button(row, text="...", width=3, command=lambda: rd.set(filedialog.askdirectory(parent=w) or rd.get())).pack(side="left")
+            row.pack(fill="x", padx=16)
+            ttk.Entry(row, textvariable=rd, style="Path.TEntry").pack(side="left", fill="x", expand=True)
+            ttk.Button(row, text="Browse", command=lambda: rd.set(filedialog.askdirectory(parent=w) or rd.get())).pack(side="left", padx=(6, 0))
 
             def restore_btn():
                 if messagebox.askyesno(APP, "Restore original network settings? (administrator permission needed)", parent=w):
                     self.bg(lambda: self.restore(), None, None)
-            ttk.Button(w, text="Restore original network settings", command=restore_btn).pack(anchor="w", padx=10, pady=10)
+            ttk.Button(w, text="Restore original network settings", command=restore_btn).pack(anchor="w", padx=16, pady=12)
 
             def save():
                 self.cfg.name = name.get().strip() or self.cfg.name
@@ -527,7 +634,7 @@ if tk:
                 self.cfg.save()
                 self.status("Sharing saved. The other PC will see the change within a few seconds.")
                 w.destroy()
-            ttk.Button(w, text="Save", command=save).pack(side="bottom", pady=10)
+            ttk.Button(w, text="Save changes", style="Primary.TButton", command=save).pack(side="bottom", pady=14)
 
         # ---- main loop
         def tick(self):
