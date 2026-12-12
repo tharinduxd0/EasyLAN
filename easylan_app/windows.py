@@ -9,8 +9,38 @@ from pathlib import Path
 
 from .core import (
     APP, IS_WIN, NO_WINDOW, TCP_PORT, UDP_PORT, default_data_dir, fmt_code,
-    local_ips, log, make_link_ip,
+    list_drives, local_ips, log, make_link_ip,
 )
+
+
+def share_name(path):
+    name = "".join("_" if c in '<>:"/\\|?*' or ord(c) < 32 else c for c in Path(path).name or "EasyLAN").strip(" .")
+    name = name or "EasyLAN"
+    return f"EasyLAN-{name}"[:80]
+
+
+def managed_share_items(cfg):
+    items = []
+    seen = set()
+    for path in cfg.shared:
+        p = Path(path)
+        if p.is_dir():
+            name = share_name(p)
+            base = name
+            n = 2
+            while name.lower() in seen:
+                name = f"{base}-{n}"[:80]
+                n += 1
+            seen.add(name.lower())
+            items.append({"name": name, "path": str(p)})
+    if cfg.full_access:
+        for drive in list_drives():
+            p = Path(drive)
+            name = f"EasyLAN-{drive[:1].upper()}-Drive"
+            if name.lower() not in seen:
+                seen.add(name.lower())
+                items.append({"name": name, "path": str(p)})
+    return items
 
 # --------------------------------------------------------------------------- Windows network setup
 def ps(cmd, timeout=40):
@@ -71,10 +101,77 @@ def firewall_rules(program=None):
     return ok1 and ok2
 
 
+def windows_network_sharing(cfg):
+    """Enable private-network discovery and synchronize EasyLAN SMB shares."""
+    res = {"ok": True, "log": []}
+    if not IS_WIN:
+        res["ok"] = False
+        res["log"].append("Windows Network sharing is available on Windows only.")
+        return res
+
+    script = r'''
+$ErrorActionPreference = 'Stop'
+$managedDescription = 'EasyLAN managed share'
+
+Get-SmbShare -ErrorAction SilentlyContinue |
+  Where-Object { $_.Description -eq $managedDescription } |
+  ForEach-Object { Remove-SmbShare -Name $_.Name -Force -ErrorAction SilentlyContinue }
+
+$items = ConvertFrom-Json -InputObject $env:EASYLAN_SHARE_ITEMS
+if ($env:EASYLAN_WINDOWS_SHARING -eq '1') {
+  foreach ($item in $items) {
+    if (Test-Path -LiteralPath $item.path -PathType Container) {
+      New-SmbShare -Name $item.name -Path $item.path -Description $managedDescription `
+        -FolderEnumerationMode AccessBased -CachingMode None -FullAccess 'Everyone' `
+        -ErrorAction SilentlyContinue | Out-Null
+    }
+  }
+}
+'''
+    env = os.environ.copy()
+    env["EASYLAN_WINDOWS_SHARING"] = "1" if cfg.windows_sharing else "0"
+    env["EASYLAN_SHARE_ITEMS"] = json.dumps(managed_share_items(cfg))
+    try:
+        r = subprocess.run(
+            ["powershell", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", script],
+            capture_output=True, text=True, timeout=40, creationflags=NO_WINDOW,
+            stdin=subprocess.DEVNULL, env=env,
+        )
+        if r.returncode != 0:
+            res["ok"] = False
+            res["log"].append((r.stderr or r.stdout).strip()[:300] or "Windows share configuration failed.")
+        else:
+            res["log"].append("Windows Network sharing synchronized.")
+    except Exception as e:
+        res["ok"] = False
+        res["log"].append(f"Windows share configuration failed: {e}")
+
+    net = netsh("advfirewall", "firewall", "set", "rule",
+                "group=File and Printer Sharing", "new", "enable=Yes", "profile=private")
+    if net[0]:
+        res["log"].append("File and Printer Sharing firewall rules: OK")
+    else:
+        res["log"].append("File and Printer Sharing firewall rules: failed")
+
+    try:
+        ps("Set-Service -Name LanmanServer -StartupType Automatic -ErrorAction SilentlyContinue; "
+           "Start-Service -Name LanmanServer -ErrorAction SilentlyContinue; "
+           "Set-Service -Name fdPHost -StartupType Automatic -ErrorAction SilentlyContinue; "
+           "Start-Service -Name fdPHost -ErrorAction SilentlyContinue; "
+           "Set-Service -Name fdResPub -StartupType Automatic -ErrorAction SilentlyContinue; "
+           "Start-Service -Name fdResPub -ErrorAction SilentlyContinue")
+        res["log"].append("Network discovery services: started")
+    except Exception as e:
+        res["log"].append(f"Network discovery services: {e}")
+    return res
+
+
 def setup_main(data_dir):
     """Runs elevated (admin)."""
     res = {"ok": True, "log": [], "changes": []}
     try:
+        from .core import Config
+        cfg = Config(data_dir)
         link = make_link_ip()
         res["log"].append("Firewall rules for EasyLAN ports: " + ("OK" if firewall_rules() else "failed"))
         ads = [a for a in get_ethernet_adapters() if a["Status"] == "Up"]
@@ -82,6 +179,31 @@ def setup_main(data_dir):
             res["log"].append("No connected Ethernet cable detected.")
         for a in ads:
             name, ips, dhcp = a["Name"], a["Ips"], a["Dhcp"].lower() == "enabled"
+            try:
+                profile_cmd = (
+                    f"$p = Get-NetConnectionProfile -InterfaceIndex {int(a['Index'])} -ErrorAction SilentlyContinue; "
+                    f"if ($p -and $p.NetworkCategory -ne 'Private') {{ "
+                    f"[pscustomobject]@{{Name='{name.replace(chr(39), chr(39)*2)}';Index={int(a['Index'])};"
+                    f"Category=[string]$p.NetworkCategory}} | ConvertTo-Json -Compress "
+                    f"; Set-NetConnectionProfile -InterfaceIndex {int(a['Index'])} -NetworkCategory Private }} "
+                    f"elseif ($p) {{ [pscustomobject]@{{Name='{name.replace(chr(39), chr(39)*2)}';"
+                    f"Index={int(a['Index'])};Category=[string]$p.NetworkCategory}} | ConvertTo-Json -Compress }}"
+                )
+                profile = ps(profile_cmd)
+                if profile:
+                    old_profile = json.loads(profile)
+                    if old_profile.get("Category", "").lower() != "private":
+                        res["changes"].append({
+                            "type": "profile",
+                            "name": name,
+                            "index": int(a["Index"]),
+                            "category": old_profile["Category"],
+                        })
+                        res["log"].append(f"{name}: set network profile to Private.")
+                    else:
+                        res["log"].append(f"{name}: network profile is already Private.")
+            except Exception as e:
+                res["log"].append(f"{name}: could not configure the network profile: {e}")
             if any(i.startswith("169.254.") for i in ips):
                 res["log"].append(f"{name}: already has a link-local address.")
             elif dhcp and ips:
@@ -96,6 +218,23 @@ def setup_main(data_dir):
                 res["log"].append(f"{name}: added {link} alongside existing settings ({'OK' if ok else m})")
                 if ok:
                     res["changes"].append({"type": "added", "name": name, "ip": link})
+        sharing = windows_network_sharing(cfg)
+        res["ok"] = res["ok"] and sharing["ok"]
+        res["log"].extend(sharing["log"])
+    except Exception as e:
+        res["ok"] = False
+        res["log"].append(f"Error: {e}")
+    (Path(data_dir) / "setup_result.json").write_text(json.dumps(res), "utf-8")
+
+
+def sync_shares_main(data_dir):
+    res = {"ok": True, "log": [], "changes": []}
+    try:
+        from .core import Config
+        cfg = Config(data_dir)
+        sharing = windows_network_sharing(cfg)
+        res["ok"] = sharing["ok"]
+        res["log"].extend(sharing["log"])
     except Exception as e:
         res["ok"] = False
         res["log"].append(f"Error: {e}")
@@ -108,11 +247,19 @@ def restore_main(data_dir):
         cfgf = Path(data_dir) / "config.json"
         changes = json.loads(cfgf.read_text("utf-8")).get("changes", [])
         for c in changes:
-            if c["type"] == "added":
+            if c["type"] == "profile":
+                category = c.get("category", "Public").replace("'", "''")
+                ps(f"Set-NetConnectionProfile -InterfaceIndex {int(c['index'])} -NetworkCategory '{category}'")
+                res["log"].append(f"{c['name']}: network profile restored to {category}.")
+            elif c["type"] == "added":
                 ok, m = netsh("interface", "ipv4", "delete", "address", f"name={c['name']}", f"addr={c['ip']}")
             else:
                 ok, m = netsh("interface", "ipv4", "set", "address", f"name={c['name']}", "source=dhcp")
-            res["log"].append(f"{c['name']}: restored ({'OK' if ok else m})")
+                res["log"].append(f"{c['name']}: restored ({'OK' if ok else m})")
+        ps("$d='EasyLAN managed share'; Get-SmbShare -ErrorAction SilentlyContinue | "
+           "Where-Object { $_.Description -eq $d } | "
+           "ForEach-Object { Remove-SmbShare -Name $_.Name -Force -ErrorAction SilentlyContinue }")
+        res["log"].append("EasyLAN Windows Network shares removed.")
     except Exception as e:
         res["ok"] = False
         res["log"].append(f"Error: {e}")

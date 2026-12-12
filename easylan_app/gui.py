@@ -446,6 +446,24 @@ if tk:
             self.cfg.full_access = self.full_var.get()
             self.cfg.save()
             self.status("Full drive access " + ("ENABLED" if self.cfg.full_access else "disabled"))
+            if IS_WIN and self.cfg.windows_sharing:
+                self.sync_windows_sharing()
+
+        def sync_windows_sharing(self):
+            def work():
+                result = self.cfg.data_dir / "setup_result.json"
+                result.unlink(missing_ok=True)
+                if not run_elevated("--sync-shares", self.cfg.data_dir):
+                    raise RuntimeError("Administrator permission was not granted.")
+                for _ in range(80):
+                    if result.exists():
+                        time.sleep(0.2)
+                        return json.loads(result.read_text("utf-8"))
+                    time.sleep(0.5)
+                raise RuntimeError("Timed out while updating Windows Network shares.")
+            self.bg(work,
+                    lambda r: self.status("Windows Network sharing updated."),
+                    lambda e: (self.status(str(e)), messagebox.showwarning(APP, str(e))))
 
         # ---- loaders
         def local_loader(self, path):
@@ -797,6 +815,9 @@ if tk:
             bar.pack(anchor="w", padx=16, pady=6)
             ttk.Button(bar, text="Add folder", command=add).pack(side="left")
             ttk.Button(bar, text="Remove", style="Danger.TButton", command=rem).pack(side="left", padx=(6, 0))
+            windows_sharing = tk.BooleanVar(value=self.cfg.windows_sharing)
+            ttk.Checkbutton(w, text="Show shared folders in Windows File Explorer Network",
+                            variable=windows_sharing).pack(anchor="w", padx=16, pady=(8, 0))
             ttk.Label(w, text="For access to every drive, enable 'ALL my drives' on the main window.",
                       style="Muted.TLabel").pack(anchor="w", padx=16)
             ttk.Label(w, text="Download destination").pack(anchor="w", padx=16, pady=(12, 4))
@@ -816,10 +837,13 @@ if tk:
                 self.cfg.shared = list(lb.get(0, "end"))
                 for p in self.cfg.shared:
                     Path(p).mkdir(parents=True, exist_ok=True)
+                self.cfg.windows_sharing = bool(windows_sharing.get())
                 self.cfg.recv_dir = rd.get()
                 self.cfg.save()
                 self.status("Sharing saved. The other PC will see the change within a few seconds.")
                 w.destroy()
+                if IS_WIN:
+                    self.sync_windows_sharing()
             ttk.Button(w, text="Save changes", style="Primary.TButton", command=save).pack(side="bottom", pady=14)
 
         # ---- main loop

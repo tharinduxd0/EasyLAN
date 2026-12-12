@@ -3,7 +3,7 @@ import sys
 from pathlib import Path
 
 from .core import default_data_dir
-from .windows import restore_main, setup_main
+from .windows import restore_main, setup_main, sync_shares_main
 
 
 def main():
@@ -13,6 +13,8 @@ def main():
         return setup_main(data)
     if "--restore" in args:
         return restore_main(data)
+    if "--sync-shares" in args:
+        return sync_shares_main(data)
     from .gui import App, tk
 
     if tk is None:

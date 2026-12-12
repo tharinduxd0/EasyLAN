@@ -28,6 +28,7 @@ The application uses Python's standard library and provides a Windows desktop in
 - Transfer progress, speed, remaining time, and cancellation.
 - Six-digit pairing code with mutual challenge-response authentication.
 - Configurable shared folders.
+- Windows File Explorer Network sharing for configured folders and optional drives.
 - Optional access to all local drives.
 - Network diagnostics.
 - Restore support for network settings changed by EasyLAN.
@@ -153,6 +154,14 @@ The default shared directory is:
 Additional folders can be added through **Sharing... → Add folder**.
 
 The **Let the other PC browse ALL my drives** option grants access to all local drives and the Desktop, Documents, Downloads, and Pictures directories.
+
+### Windows File Explorer Network
+
+Selecting **Connect automatically** also prepares Windows network discovery and creates SMB shares for the folders selected in **Sharing**. The shares appear in File Explorer under **Network** and can be opened directly with `\\ComputerName\ShareName`.
+
+Windows Network sharing can be disabled in **Sharing & settings** with **Show shared folders in Windows File Explorer Network**. When **Let the other PC browse ALL my drives** is enabled, EasyLAN also creates Windows shares for each connected drive.
+
+Changing shared folders, the Windows sharing option, or full-drive access requires administrator approval in the Windows permission prompt.
 
 ### Application data
 

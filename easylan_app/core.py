@@ -63,6 +63,7 @@ class Config:
         self.code = d.get("code") or "".join(secrets.choice("0123456789") for _ in range(6))
         self.shared = d.get("shared") or [str(Path.home() / "EasyLAN Shared")]
         self.full_access = bool(d.get("full_access", False))
+        self.windows_sharing = bool(d.get("windows_sharing", True))
         self.recv_dir = d.get("recv_dir") or str(Path.home() / "Downloads" / "EasyLAN")
         self.peers = d.get("peers", {})      # id -> {"name","code"}
         self.changes = d.get("changes", [])  # network changes we made (for restore)
@@ -73,7 +74,8 @@ class Config:
     def save(self):
         with self.lock:
             data = {k: getattr(self, k) for k in
-                    ("id", "name", "code", "shared", "full_access", "recv_dir", "peers", "changes")}
+                    ("id", "name", "code", "shared", "full_access", "windows_sharing",
+                     "recv_dir", "peers", "changes")}
             tmp = self.file.with_suffix(".tmp")
             tmp.write_text(json.dumps(data, indent=2), "utf-8")
             os.replace(tmp, self.file)
